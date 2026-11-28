@@ -108,20 +108,36 @@ def handle(m):
         return say(chat, f"تمام: {ok} | مشاكل: {bad}")
     say(chat, "اكتب /help")
 
-def main():
-    off = 0
-    while True:
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+SECRET = hashlib.sha256(TOKEN.encode()).hexdigest()[:32]
+lock = __import__("threading").Lock()
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(n)
+        if self.path != "/" + SECRET:
+            self.send_response(403); self.end_headers(); return
+        self.send_response(200); self.end_headers()
         try:
-            for up in call("getUpdates", offset=off, timeout=50).get("result", []):
-                off = up["update_id"] + 1
-                if "message" in up:
-                    try:
-                        handle(up["message"])
-                    except Exception as e:
-                        print("err", e, flush=True)
+            up = json.loads(body)
+            if "message" in up:
+                with lock:
+                    handle(up["message"])
         except Exception as e:
-            print("poll", e, flush=True)
-            time.sleep(5)
+            print("err", e, flush=True)
+    def log_message(self, *a):
+        pass
+
+def main():
+    base = os.environ.get("RENDER_EXTERNAL_URL")
+    if base:
+        call("setWebhook", url=f"{base}/{SECRET}")
+    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "10000"))), H).serve_forever()
 
 if __name__ == "__main__":
     main()
